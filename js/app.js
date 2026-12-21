@@ -303,7 +303,25 @@ document.addEventListener("click", e => {
         <p class="sub">${esc(r.name)} · ${r.dist} km · ${esc(r.cuisine)}</p>
         <div class="card bill" style="margin-top:12px"><div><span>Deal price</span><span>${rupee(dl.price)}</span></div><div><span>Regular price</span><span>${rupee(dl.was)}</span></div><div><span>Estimated saving</span><span>${rupee(dl.was - dl.price)}</span></div></div>
         <div class="notice">${esc(dl.cond)}${dl.sponsored ? " This is a sponsored placement." : ""}</div>
-        <button class="btn" data-act="deal-go" data-rest="${dl.rest}">Start / join a group order here</button>`); return;
+        <button class="btn" data-act="deal-order" data-id="${dl.id}">Order now (just me): ${rupee(dl.price)} + delivery</button>
+        <br><br><button class="btn secondary" data-act="deal-go" data-rest="${dl.rest}">Order with my block to share delivery</button>`); return;
+    }
+    case "deal-order": {
+      const dl = DEALS.find(x => x.id === d.id), r = RESTAURANTS[dl.rest];
+      const tax = dl.price * 0.05, total = dl.price + r.delivery + tax;
+      openSheet(`<h2 style="margin-top:0">Confirm your order</h2>
+        <p class="sub">${esc(dl.title)} · ${esc(r.name)}<br>Deliver to: ${esc(state.user.block)}</p>
+        <div class="card bill" style="margin-top:12px"><div><span>Deal price</span><span>${rupee(dl.price)}</span></div><div><span>Delivery fee (full, not shared)</span><span>${rupee(r.delivery)}</span></div><div><span>Taxes (est. 5%)</span><span>${rupee(tax)}</span></div><div class="total"><span>You pay</span><span>${rupee(total)}</span></div></div>
+        <label class="radio"><input type="radio" name="pay" checked> UPI (demo)</label>
+        <label class="radio"><input type="radio" name="pay"> Card (demo)</label>
+        <p class="sub">Tip: joining a group order for this restaurant can lower the delivery fee. No real payment happens in this prototype.</p><br>
+        <button class="btn" data-act="deal-pay" data-id="${dl.id}">Pay ${rupee(total)}</button>`); return;
+    }
+    case "deal-pay": {
+      const dl = DEALS.find(x => x.id === d.id), r = RESTAURANTS[dl.rest];
+      const total = dl.price * 1.05 + r.delivery;
+      const o = { id: "o" + Date.now(), roomId: null, restName: r.name, block: state.user.block, dropPoint: "Block gate (default)", items: "1× " + dl.title, total, stage: 0, estSaving: 0, at: Date.now() };
+      state.orders.push(o); save(); closeSheet(); toast("Order placed (demo)"); go("orders", "track", o.id); simulate(o.id); return;
     }
     case "deal-go": { closeSheet(); const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
     case "fresh-room": { const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
