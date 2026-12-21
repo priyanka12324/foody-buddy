@@ -154,7 +154,8 @@ function screenHome() {
     ${deals.map(d => { const r = RESTAURANTS[d.rest]; return `<div class="card" data-act="open-deal" data-id="${d.id}" role="button" tabindex="0"><div class="row"><div class="row" style="gap:12px"><div class="emoji" aria-hidden="true">${r.emoji}</div>
       <div><h3>${esc(d.title)}</h3><p class="sub">${esc(r.name)} · ${r.dist} km</p></div></div>
       <div style="text-align:right"><strong>${rupee(d.price)}</strong><br><s class="muted">${rupee(d.was)}</s></div></div>
-      <p class="sub" style="margin-top:8px">${esc(d.cond)} ${d.sponsored ? '<span class="tag sponsored">Sponsored</span>' : ""}</p></div>`; }).join("")}
+      <p class="sub" style="margin-top:8px">${esc(d.cond)} ${d.sponsored ? '<span class="tag sponsored">Sponsored</span>' : ""}</p>
+      <p class="tap-hint">Tap for details and order ›</p></div>`; }).join("")}
     <p class="footer-note">Savings are estimates and depend on how many people join and the offer's conditions.</p>`;
 }
 
