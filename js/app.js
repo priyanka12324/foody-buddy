@@ -182,8 +182,24 @@ function screenRoom(id) {
       <div><span>Taxes (est. 5%)</span><span>${rupee(b.tax)}</span></div>
       <div class="total"><span>You pay</span><span>${rupee(b.items ? b.total : 0)}</span></div></div>
     <p class="sub">Delivery share drops as more people join. Final amount is shown before you pay.</p><br>
-    ${closed && !alreadyOrdered ? `<div class="notice">This room has closed. Start a fresh one for ${esc(r.name)} and invite your block.</div><button class="btn" data-act="fresh-room" data-rest="${room.rest}">Start a new room</button>` : `
+    ${closed && !alreadyOrdered ? timeUpBlock(room, b) : `
     <button class="btn" data-act="checkout" data-id="${id}" ${(!b.items || alreadyOrdered) ? "disabled" : ""}>${alreadyOrdered ? "Already paid" : b.items ? "Pay my share" : "Add an item to pay"}</button>`}`;
+}
+
+// shown when a room's timer has ended and the user has not paid yet
+function timeUpBlock(room, b) {
+  const r = RESTAURANTS[room.rest];
+  if (b.items > 0) return `<div class="notice"><strong>Time's up!</strong> The order window for ${esc(r.name)} has ended. Your items (${rupee(b.items)}) are still in your cart. You can continue and place your order, or cancel it. Nothing has been charged yet.</div>
+    <button class="btn" data-act="checkout" data-id="${room.id}">Continue and place order</button><br><br>
+    <button class="btn secondary" data-act="cancel-order" data-id="${room.id}">Cancel my order</button>`;
+  return `<div class="notice">This room has closed. Start a fresh one for ${esc(r.name)} and invite your block.</div><button class="btn" data-act="fresh-room" data-rest="${room.rest}">Start a new room</button>`;
+}
+function timeUpSheet(room) {
+  const r = RESTAURANTS[room.rest], b = bill(room);
+  openSheet(`<h2 style="margin-top:0">⏰ Time's up</h2>
+    <p class="sub">The order window for ${esc(r.name)} has ended. You have ${rupee(b.items)} of items in your cart and haven't paid yet.</p><br>
+    <button class="btn" data-act="checkout" data-id="${room.id}">Continue and place order</button><br><br>
+    <button class="btn secondary" data-act="cancel-order" data-id="${room.id}">Cancel my order</button>`);
 }
 
 function stepsFor(o) {
@@ -346,6 +362,10 @@ document.addEventListener("click", e => {
       state.joined[id] = Object.keys(cart).length > 0; save(); return render();
     }
     case "checkout": return checkout(d.id);
+    case "cancel-order": {
+      state.carts[d.id] = {}; state.joined[d.id] = false; save(); closeSheet();
+      toast("Order cancelled. You were not charged"); return go("home");
+    }
     case "pay": return pay(d.id);
     case "track": return go("orders", "track", d.oid);
     case "new-room": {
@@ -373,9 +393,9 @@ document.addEventListener("keydown", e => {
 setInterval(() => {
   // mock rooms from "other students" renew when they expire; your own rooms close for real
   let expired = false;
-  rooms.forEach(r => { if (r.endsAt <= Date.now() && !state.orders.some(o => o.roomId === r.id)) r.endsAt = Date.now() + 15 * 60000; });
+  rooms.forEach(r => { if (r.endsAt <= Date.now() && myItemsTotal(r.id) === 0 && !state.orders.some(o => o.roomId === r.id)) r.endsAt = Date.now() + 15 * 60000; });
   if (view.screen === "room") { const rm = getRoom(view.param); if (rm && rm.endsAt <= Date.now() && view.closedShown !== rm.id) { view.closedShown = rm.id; expired = true; } }
-  if (expired) render();
+  if (expired) { render(); const rm2 = getRoom(view.param); if (rm2 && myItemsTotal(rm2.id) > 0 && !state.orders.some(o => o.roomId === rm2.id)) timeUpSheet(rm2); }
   document.querySelectorAll("[data-count]").forEach(n => { n.textContent = fmtTime(Number(n.dataset.count) - Date.now()); });
 }, 1000);
 
