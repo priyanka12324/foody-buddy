@@ -51,12 +51,21 @@ function fmtTime(ms) {
   const s = Math.floor(ms / 1000);
   return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
 }
-function monthSpent() {
-  const now = new Date();
-  return state.orders.reduce((s, o) => {
-    const d = new Date(o.at || Number(String(o.id).slice(1)));
-    return (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) ? s + o.total : s;
-  }, 0);
+// budget is stored as { amt, period } where period is "week" or "month"; an old plain number means monthly
+function budgetInfo() {
+  const b = state.budget;
+  if (!b) return null;
+  return typeof b === "number" ? { amt: b, period: "month" } : b;
+}
+function periodStart(period) {
+  const d = new Date(); d.setHours(0, 0, 0, 0);
+  if (period === "week") d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // week starts Monday
+  else d.setDate(1);
+  return d.getTime();
+}
+function periodSpent(period) {
+  const from = periodStart(period);
+  return state.orders.reduce((s, o) => (o.at || Number(String(o.id).slice(1))) >= from ? s + o.total : s, 0);
 }
 // open (or create) a group room for a restaurant in the user's block
 function roomForRestaurant(rest) {
@@ -197,13 +206,13 @@ function screenTrack(oid) {
 function screenWallet() {
   renderTop("", false);
   const saved = state.orders.reduce((s, o) => s + (o.estSaving || 0), 0);
-  const spent = monthSpent(), bud = state.budget;
+  const bi = budgetInfo(), bud = bi && bi.amt, spent = bi ? periodSpent(bi.period) : 0, per = bi && bi.period === "week" ? "this week" : "this month";
   const pct = bud ? Math.min(100, spent / bud * 100) : 0;
   const budgetCard = bud
-    ? `<div class="card"><div class="row"><h3>${rupee(spent)} of ${rupee(bud)} spent this month</h3><button class="btn small secondary" data-act="set-budget">Edit</button></div>
+    ? `<div class="card"><div class="row"><h3>${rupee(spent)} of ${rupee(bud)} spent ${per}</h3><button class="btn small secondary" data-act="set-budget">Edit</button></div>
        <div class="progress" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%;${pct >= 100 ? "background:#d92d20" : pct >= 80 ? "background:#f59f00" : ""}"></div></div>
        <p class="sub">${spent > bud ? `You are ${rupee(spent - bud)} over budget.` : `${rupee(bud - spent)} left.`}${state.settings.budgetAlerts && pct >= 80 && spent <= bud ? " You have used over 80% of your budget." : ""} Only completed demo orders are counted.</p></div>`
-    : `<div class="card"><h3>No budget set</h3><p class="sub">Set a monthly food budget and track it against your orders. Only you can see this.</p><br><button class="btn" data-act="set-budget">Set my budget</button></div>`;
+    : `<div class="card"><h3>No budget set</h3><p class="sub">Set a weekly or monthly food budget and track it against your orders. Only you can see this.</p><br><button class="btn" data-act="set-budget">Set my budget</button></div>`;
   return `<div class="hero"><p>Buddy credits</p><h1>🪙 ${state.credits}</h1><p>1 credit = ₹1 on eligible orders (demo rule)</p></div>
     <h2>Budget Buddy</h2>${budgetCard}
     <h2>Estimated savings from group orders</h2>
@@ -298,15 +307,16 @@ document.addEventListener("click", e => {
     case "deal-go": { closeSheet(); const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
     case "fresh-room": { const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
     case "set-budget":
-      openSheet(`<h2 style="margin-top:0">Monthly budget</h2>
-        <div class="field"><label for="b-amt">Amount in ₹</label><input id="b-amt" type="number" inputmode="numeric" min="100" max="50000" step="50" value="${state.budget || ""}" placeholder="e.g. 3000"></div>
+      openSheet(`<h2 style="margin-top:0">Set your budget</h2>
+        <div class="field"><label for="b-per">Period</label><select id="b-per"><option value="week" ${(!budgetInfo() || budgetInfo().period === "week") ? "selected" : ""}>Weekly (Mon to Sun)</option><option value="month" ${budgetInfo() && budgetInfo().period === "month" ? "selected" : ""}>Monthly</option></select></div>
+        <div class="field"><label for="b-amt">Amount in ₹</label><input id="b-amt" type="number" inputmode="numeric" min="100" max="50000" step="50" value="${budgetInfo() ? budgetInfo().amt : ""}" placeholder="e.g. 800"></div>
         <button class="btn" data-act="save-budget">Save budget</button>
-        ${state.budget ? `<br><br><button class="btn secondary" data-act="clear-budget">Remove budget</button>` : ""}`);
+        ${budgetInfo() ? `<br><br><button class="btn secondary" data-act="clear-budget">Remove budget</button>` : ""}`);
       setTimeout(() => { const i = $("#b-amt"); if (i) i.focus(); }, 50); return;
     case "save-budget": {
       const v = Number($("#b-amt").value);
       if (!Number.isFinite(v) || v < 100 || v > 50000) return toast("Enter an amount between ₹100 and ₹50,000");
-      state.budget = Math.round(v); save(); closeSheet(); toast("Budget saved"); return render();
+      state.budget = { amt: Math.round(v), period: $("#b-per").value }; save(); closeSheet(); toast("Budget saved"); return render();
     }
     case "clear-budget": state.budget = null; save(); closeSheet(); return render();
     case "open-room": return go("home", "room", d.id);
