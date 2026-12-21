@@ -124,3 +124,9 @@ p.sub, .muted { color: var(--muted); font-size: .85rem; line-height: 1.4; }
 .empty { text-align: center; padding: 30px 10px; color: var(--muted); }
 .footer-note { font-size: .72rem; color: var(--muted); text-align: center; margin-top: 18px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* clickable cards: show that they can be tapped */
+.card[role="button"] { cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .1s; }
+.card[role="button"]:hover { border-color: var(--accent); box-shadow: 0 4px 14px rgba(232, 89, 12, .12); }
+.card[role="button"]:active { transform: scale(.99); }
+.tap-hint { margin-top: 6px; font-size: .78rem; font-weight: 600; color: var(--accent-dark); }
