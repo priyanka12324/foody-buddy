@@ -20,10 +20,12 @@ const fresh = () => ({
   carts: {},             // roomId -> { itemId: qty }
   joined: {},            // roomId -> true
   orders: [],            // placed orders
-  settings: { groupAlerts: true, budgetAlerts: false, showInitials: true },
+  settings: { groupAlerts: true, budgetAlerts: true, showInitials: true },
+  budget: null,          // monthly budget in rupees
   customRooms: []
 });
-let state = load() || fresh();
+let state = Object.assign(fresh(), load() || {});
+state.settings = Object.assign(fresh().settings, state.settings);
 let view = { tab: "home", screen: null, param: null, onboard: 1, filter: "All" };
 
 // rooms get an absolute deadline once per page load
@@ -48,6 +50,22 @@ function fmtTime(ms) {
   if (ms <= 0) return "Closed";
   const s = Math.floor(ms / 1000);
   return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
+function monthSpent() {
+  const now = new Date();
+  return state.orders.reduce((s, o) => {
+    const d = new Date(o.at || Number(String(o.id).slice(1)));
+    return (d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear()) ? s + o.total : s;
+  }, 0);
+}
+// open (or create) a group room for a restaurant in the user's block
+function roomForRestaurant(rest) {
+  let room = allRooms().find(r => r.rest === rest && r.block === state.user.block && r.endsAt > Date.now());
+  if (!room) {
+    room = { id: "c" + Date.now(), rest, block: state.user.block, others: 0, othersTotal: 0, min: 300, endsAt: Date.now() + 20 * 60000, dropPoint: "Block gate (default)" };
+    state.customRooms.push(room); save();
+  }
+  return room;
 }
 function initials(i) { return ["A.K.", "R.S.", "M.P.", "S.G.", "T.N.", "V.D."][i % 6]; }
 
@@ -124,7 +142,7 @@ function screenHome() {
     ${allRooms().filter(r => r.block !== state.user.block).length ? `<h2>Other blocks nearby</h2>${allRooms().filter(r => r.block !== state.user.block).map(roomCard).join("")}` : ""}
     <h2>Campus deals</h2>
     <div class="chips" role="group" aria-label="Filter deals">${filters.map(f => `<button class="chip" data-act="filter" data-f="${f}" aria-pressed="${view.filter === f}">${f}</button>`).join("")}</div><br>
-    ${deals.map(d => { const r = RESTAURANTS[d.rest]; return `<div class="card"><div class="row"><div class="row" style="gap:12px"><div class="emoji" aria-hidden="true">${r.emoji}</div>
+    ${deals.map(d => { const r = RESTAURANTS[d.rest]; return `<div class="card" data-act="open-deal" data-id="${d.id}" role="button" tabindex="0"><div class="row"><div class="row" style="gap:12px"><div class="emoji" aria-hidden="true">${r.emoji}</div>
       <div><h3>${esc(d.title)}</h3><p class="sub">${esc(r.name)} · ${r.dist} km</p></div></div>
       <div style="text-align:right"><strong>${rupee(d.price)}</strong><br><s class="muted">${rupee(d.was)}</s></div></div>
       <p class="sub" style="margin-top:8px">${esc(d.cond)} ${d.sponsored ? '<span class="tag sponsored">Sponsored</span>' : ""}</p></div>`; }).join("")}
@@ -154,7 +172,8 @@ function screenRoom(id) {
       <div><span>Taxes (est. 5%)</span><span>${rupee(b.tax)}</span></div>
       <div class="total"><span>You pay</span><span>${rupee(b.items ? b.total : 0)}</span></div></div>
     <p class="sub">Delivery share drops as more people join. Final amount is shown before you pay.</p><br>
-    <button class="btn" data-act="checkout" data-id="${id}" ${(!b.items || closed || alreadyOrdered) ? "disabled" : ""}>${alreadyOrdered ? "Already paid" : closed ? "Room closed" : "Pay my share"}</button>`;
+    ${closed && !alreadyOrdered ? `<div class="notice">This room has closed. Start a fresh one for ${esc(r.name)} and invite your block.</div><button class="btn" data-act="fresh-room" data-rest="${room.rest}">Start a new room</button>` : `
+    <button class="btn" data-act="checkout" data-id="${id}" ${(!b.items || alreadyOrdered) ? "disabled" : ""}>${alreadyOrdered ? "Already paid" : b.items ? "Pay my share" : "Add an item to pay"}</button>`}`;
 }
 
 function stepsFor(o) {
@@ -178,7 +197,15 @@ function screenTrack(oid) {
 function screenWallet() {
   renderTop("", false);
   const saved = state.orders.reduce((s, o) => s + (o.estSaving || 0), 0);
+  const spent = monthSpent(), bud = state.budget;
+  const pct = bud ? Math.min(100, spent / bud * 100) : 0;
+  const budgetCard = bud
+    ? `<div class="card"><div class="row"><h3>${rupee(spent)} of ${rupee(bud)} spent this month</h3><button class="btn small secondary" data-act="set-budget">Edit</button></div>
+       <div class="progress" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div style="width:${pct}%;${pct >= 100 ? "background:#d92d20" : pct >= 80 ? "background:#f59f00" : ""}"></div></div>
+       <p class="sub">${spent > bud ? `You are ${rupee(spent - bud)} over budget.` : `${rupee(bud - spent)} left.`}${state.settings.budgetAlerts && pct >= 80 && spent <= bud ? " You have used over 80% of your budget." : ""} Only completed demo orders are counted.</p></div>`
+    : `<div class="card"><h3>No budget set</h3><p class="sub">Set a monthly food budget and track it against your orders. Only you can see this.</p><br><button class="btn" data-act="set-budget">Set my budget</button></div>`;
   return `<div class="hero"><p>Buddy credits</p><h1>🪙 ${state.credits}</h1><p>1 credit = ₹1 on eligible orders (demo rule)</p></div>
+    <h2>Budget Buddy</h2>${budgetCard}
     <h2>Estimated savings from group orders</h2>
     <div class="card"><h3>${rupee(saved)}</h3><p class="sub">Based on delivery fee shared vs ordering alone, for completed demo orders.</p></div>
     <h2>History</h2>${state.history.length ? state.history.slice().reverse().map(h => `<div class="card row"><div><h3>${esc(h.t)}</h3><p class="sub">${esc(h.d)}</p></div><strong style="color:var(--good)">+${h.c}</strong></div>`).join("") : `<div class="empty">Complete a group order to earn credits.</div>`}
@@ -207,7 +234,9 @@ function render() {
   else if (view.tab === "wallet") html = screenWallet();
   else html = screenProfile();
   if (view.tab === "orders" && view.screen !== "track" && state.user) renderTop("", false);
+  const sc = $("#screen").scrollTop;      // keep scroll position so + / - taps don't jump to the top
   $("#screen").innerHTML = html;
+  $("#screen").scrollTop = sc;
   renderTabs();
 }
 
@@ -226,7 +255,7 @@ function pay(id) {
   const cart = state.carts[id];
   const items = Object.entries(cart).map(([i, q]) => `${q}× ${r.menu.find(m => m.id === i).name}`).join(", ");
   const alone = r.delivery; const estSaving = Math.max(0, alone - b.deliveryShare);
-  const o = { id: "o" + Date.now(), roomId: id, restName: r.name, block: room.block, dropPoint: room.dropPoint, items, total: b.total, stage: 0, estSaving };
+  const o = { id: "o" + Date.now(), roomId: id, restName: r.name, block: room.block, dropPoint: room.dropPoint, items, total: b.total, stage: 0, estSaving, at: Date.now() };
   state.orders.push(o); save(); closeSheet(); toast("Payment successful (demo)");
   go("orders", "track", o.id); simulate(o.id);
 }
@@ -258,6 +287,28 @@ document.addEventListener("click", e => {
     }
     case "verify": state.user = { ...view.draft, verified: true }; save(); toast("Verified (simulated)"); return go("home");
     case "filter": view.filter = d.f; return render();
+    case "open-deal": {
+      const dl = DEALS.find(x => x.id === d.id), r = RESTAURANTS[dl.rest];
+      openSheet(`<h2 style="margin-top:0">${esc(dl.title)}</h2>
+        <p class="sub">${esc(r.name)} · ${r.dist} km · ${esc(r.cuisine)}</p>
+        <div class="card bill" style="margin-top:12px"><div><span>Deal price</span><span>${rupee(dl.price)}</span></div><div><span>Regular price</span><span>${rupee(dl.was)}</span></div><div><span>Estimated saving</span><span>${rupee(dl.was - dl.price)}</span></div></div>
+        <div class="notice">${esc(dl.cond)}${dl.sponsored ? " This is a sponsored placement." : ""}</div>
+        <button class="btn" data-act="deal-go" data-rest="${dl.rest}">Start / join a group order here</button>`); return;
+    }
+    case "deal-go": { closeSheet(); const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
+    case "fresh-room": { const room = roomForRestaurant(d.rest); return go("home", "room", room.id); }
+    case "set-budget":
+      openSheet(`<h2 style="margin-top:0">Monthly budget</h2>
+        <div class="field"><label for="b-amt">Amount in ₹</label><input id="b-amt" type="number" inputmode="numeric" min="100" max="50000" step="50" value="${state.budget || ""}" placeholder="e.g. 3000"></div>
+        <button class="btn" data-act="save-budget">Save budget</button>
+        ${state.budget ? `<br><br><button class="btn secondary" data-act="clear-budget">Remove budget</button>` : ""}`);
+      setTimeout(() => { const i = $("#b-amt"); if (i) i.focus(); }, 50); return;
+    case "save-budget": {
+      const v = Number($("#b-amt").value);
+      if (!Number.isFinite(v) || v < 100 || v > 50000) return toast("Enter an amount between ₹100 and ₹50,000");
+      state.budget = Math.round(v); save(); closeSheet(); toast("Budget saved"); return render();
+    }
+    case "clear-budget": state.budget = null; save(); closeSheet(); return render();
     case "open-room": return go("home", "room", d.id);
     case "qty": {
       const id = d.id, item = d.item, delta = Number(d.delta ?? d.d);
@@ -291,6 +342,11 @@ document.addEventListener("keydown", e => {
 
 // countdown ticker (updates text only so inputs/scroll are not disturbed)
 setInterval(() => {
+  // mock rooms from "other students" renew when they expire; your own rooms close for real
+  let expired = false;
+  rooms.forEach(r => { if (r.endsAt <= Date.now() && !state.orders.some(o => o.roomId === r.id)) r.endsAt = Date.now() + 15 * 60000; });
+  if (view.screen === "room") { const rm = getRoom(view.param); if (rm && rm.endsAt <= Date.now() && view.closedShown !== rm.id) { view.closedShown = rm.id; expired = true; } }
+  if (expired) render();
   document.querySelectorAll("[data-count]").forEach(n => { n.textContent = fmtTime(Number(n.dataset.count) - Date.now()); });
 }, 1000);
 
